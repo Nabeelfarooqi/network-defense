@@ -55,6 +55,7 @@ def exercise(phase, kind, category, receiver):
         record["claim_id"] = "DEMO-CLAIM-" + secrets.token_hex(4).upper()
     else:
         record["status"] = "healthy"
+        record["note"] = "DEMO-CLAIM- is the training label"
     body = json.dumps(record, separators=(",", ":")).encode()
     conn = http.client.HTTPConnection(DESTINATIONS[receiver], PORT, timeout=5)
     try:

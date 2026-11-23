@@ -1,3 +1,3 @@
-# A marked synthetic claim in the POST body distinguishes the disclosure from
-# a harmless status POST to the same destination.
-alert http 10.77.0.10 any -> 10.77.0.30 8080 (msg:"LAB synthetic claim posted to unapproved service"; flow:established,to_server; http.method; content:"POST"; bsize:4; http.request_body; content:"DEMO-CLAIM-"; sid:1000101; rev:2;)
+# Match the claim_id field in the compact JSON emitted by this sender.
+# A heartbeat may mention the same training label in its free-text note.
+alert http 10.77.0.10 any -> 10.77.0.30 8080 (msg:"LAB synthetic claim posted to unapproved service"; flow:established,to_server; http.method; content:"POST"; bsize:4; http.request_body; content:"|22|claim_id|22 3A 22|DEMO-CLAIM-"; sid:1000101; rev:3;)

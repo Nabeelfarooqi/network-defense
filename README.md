@@ -25,7 +25,11 @@ The sender finalizes its packet capture inside Linux before copying it into the 
 bash run-lab.sh replay "/path/to/your/evidence/run-folder"
 ```
 
-The launcher writes a new report and returns a failing exit status when the detector misses a known transfer. Restore the original marker, replay the same capture and check your prediction. For a portfolio contribution, design a second harmless status payload that mentions the marker in free text. Write down how the current rule behaves, then refine the detection so it finds a claim identifier in the intended field. Keep the original controls and add your new control to your tests.
+The launcher writes a new report and returns a failing exit status when the detector misses a known transfer. Restore the original marker, replay the same capture and check your prediction.
+
+### Rule tuning result
+
+The heartbeat includes the harmless note `DEMO-CLAIM- is the training label`. Revision 2 matched this text anywhere in the HTTP request body. Revision 3 matches the prefix `"claim_id":"DEMO-CLAIM-` emitted by the sender. On the Mac capture with SHA-256 `590b6dd22d5440da66dfe698ed679400e09bff2e8cb4b3969b3cad8601354706`, revision 2 generated one true and two false alerts. Revision 3 retained the true alert, suppressed both heartbeat alerts, and passed all six checks. This byte pattern depends on the sender’s compact JSON formatting.
 
 ## Evidence and limits
 
