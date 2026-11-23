@@ -1,0 +1,77 @@
+name: claims-network-defense
+
+x-traffic: &traffic
+  image: claims-network-defense-traffic:local
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+
+x-health: &health
+  test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=2).close()"]
+  interval: 2s
+  timeout: 3s
+  retries: 20
+
+services:
+  approved:
+    <<: *traffic
+    pull_policy: never
+    command: ["python", "/lab/receiver.py", "approved"]
+    user: "65534:65534"
+    healthcheck: *health
+    networks:
+      simulation:
+        ipv4_address: 10.77.0.20
+  unapproved:
+    <<: *traffic
+    pull_policy: never
+    command: ["python", "/lab/receiver.py", "unapproved"]
+    user: "65534:65534"
+    healthcheck: *health
+    networks:
+      simulation:
+        ipv4_address: 10.77.0.30
+  sender:
+    <<: *traffic
+    build: ./lab/traffic
+    command: ["sleep", "infinity"]
+    # tcpdump needs raw packet access only within the sender's network namespace.
+    cap_add: [NET_RAW, DAC_OVERRIDE]
+    volumes:
+      - ${LAB_EVIDENCE_DIR:-./evidence}:/evidence
+    depends_on:
+      approved:
+        condition: service_healthy
+      unapproved:
+        condition: service_healthy
+    networks:
+      simulation:
+        ipv4_address: 10.77.0.10
+  sensor:
+    build: ./lab/sensor
+    profiles: [tools]
+    network_mode: none
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    volumes:
+      - ${LAB_EVIDENCE_DIR:-./evidence}:/evidence
+  report:
+    image: python:3.12-slim-bookworm
+    profiles: [tools]
+    network_mode: none
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    environment:
+      PYTHONDONTWRITEBYTECODE: "1"
+    command: ["python", "/report/build.py", "/evidence"]
+    volumes:
+      - ${LAB_EVIDENCE_DIR:-./evidence}:/evidence
+      - ./lab/report:/report:ro
+
+networks:
+  simulation:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.77.0.0/24

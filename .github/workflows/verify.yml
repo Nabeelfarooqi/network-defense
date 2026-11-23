@@ -1,0 +1,30 @@
+name: Capture and verify network evidence
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  network-defense:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build lab and verify detections against real traffic
+        run: bash run-lab.sh
+      - name: Replay the same capture without re-sending traffic
+        shell: bash
+        run: |
+          original=(evidence/run-*)
+          bash run-lab.sh replay "${original[0]}"
+          test "$(find evidence -name report.html | wc -l)" -eq 2
+          test "$(sha256sum evidence/run-*/traffic.pcap | cut -d' ' -f1 | sort -u | wc -l)" -eq 1
+      - name: Save packet capture, real alerts, and browser evidence report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: network-defense-evidence-${{ matrix.runner }}
+          path: evidence/
+          if-no-files-found: warn

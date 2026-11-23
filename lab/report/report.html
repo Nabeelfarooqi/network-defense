@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Network detection evidence report</title>
+<style>
+:root {color-scheme:light;--ink:#142836;--muted:#475c66;--line:#c7d1d1;--green:#146054;--rust:#963822;--paper:#fcfcf8}
+* {box-sizing:border-box}
+body {margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 "Atkinson Hyperlegible Next",system-ui,sans-serif}
+main,header>div {max-width:980px;margin:auto;padding:0 25px}
+header {background:#142f3a;color:white;border-bottom:5px solid #8acbb1;padding:35px 0 31px}
+h1,h2,h3,h4,p {margin:0}
+h1 {font-size:clamp(1.8rem,4.5vw,2.6rem);letter-spacing:-.035em;line-height:1.15}
+header p {color:#c7dcd9;margin-top:8px}
+main {padding-bottom:40px}
+section {margin:26px 0}
+h2 {font-size:1.38rem;margin-bottom:8px;letter-spacing:-.02em}
+h3 {font-size:1.09rem}
+p {max-width:78ch}
+a {color:#175668;text-underline-offset:3px}
+:focus-visible {outline:3px solid #b45e23;outline-offset:3px}
+.score {border-top:1px solid var(--line);border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:18px 46px;padding:14px 0;margin-top:12px}
+.score p {font-size:.9rem;color:var(--muted)}
+.score strong {color:var(--ink);font-size:1rem}
+.cases {border:1px solid var(--line);border-radius:7px;overflow:hidden;background:white}
+.headings,summary {display:grid;grid-template-columns:2.6fr 1fr .85fr .85fr .85fr .85fr;gap:8px;align-items:center;padding:10px 14px}
+.headings {font-weight:650;font-size:.78rem;line-height:1.25;background:#edf2ef;color:var(--muted)}
+details {border-top:1px solid var(--line)}
+summary {cursor:pointer;list-style:none;font-size:.91rem}
+summary::-webkit-details-marker {display:none}
+summary:hover {background:#f4f6f0}
+.case-label {font-weight:640}
+.case-label::before {content:'▸';display:inline-block;margin-right:8px;color:var(--muted)}
+details[open] .case-label::before {content:'▾'}
+.result {color:var(--green)}
+.failed .result,.errors {color:var(--rust)}
+.detail {padding:4px 17px 18px}
+.url {margin-top:4px;font-size:.87rem;color:var(--muted)}
+h4 {font-size:.84rem;margin-top:13px}
+pre {margin:6px 0 8px;padding:12px;background:#f1f4f2;border:1px solid #dfe5de;overflow:auto;max-height:20rem;border-radius:4px;font:12px/1.55 "IBM Plex Mono",monospace}
+.errors {margin:10px 0;padding-left:24px}
+.hash {margin-top:8px;font-size:.86rem;overflow-wrap:anywhere}
+.sources {border-top:1px solid var(--line);padding-top:16px}
+@media (max-width:680px) {
+main,header>div {padding-left:17px;padding-right:17px}
+.headings {display:none}
+summary {display:flex;flex-wrap:wrap;gap:4px 16px;padding:12px}
+.case-label {width:100%}
+summary [data-name]::before {content:attr(data-name) ' ';font-size:.78rem;color:var(--muted);font-weight:normal}
+}
+@media print {header {background:none;color:var(--ink);padding:10px 0} header p {color:var(--ink)} details {break-inside:avoid}}
+</style></head>
+<body><header><div><h1>Network detection evidence report</h1><p>Suricata · Synthetic claims traffic</p></div></header>
+<main><section><h2>$headline</h2><p>$lead</p>$issues</section>
+<section><h2>Rule tuning on the same capture</h2>
+<p>A delivered synthetic claim to the unapproved service counts as a violation. A false alert is a rule match on an allowed transfer.</p>
+<div class="score">$scores</div></section>
+<p>Open any transfer to inspect the sender record, captured HTTP request and matching alerts. The blocked request is checked against the other delivered requests captured during enforcement.</p>
+$sections
+<section class="sources"><h2>Source files</h2><p>$evidence</p><p class="hash">Packet capture SHA-256 <code>$capture_sha</code></p>
+<p>Each rule uses signature ID $sid in its own replay. The tuned rule inspects the body of plaintext HTTP requests. These results cover the labeled transfers in this capture.</p></section></main></body></html>
