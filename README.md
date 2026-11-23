@@ -12,6 +12,8 @@ bash "$HOME/Downloads/network-defense-lab-main/run-lab.sh"
 
 The first run downloads the images. The launcher opens the evidence report in your browser when it finishes. Each run saves its own packet capture, sender records, Suricata logs and report in `evidence/run-…/`. It shuts down its temporary services after the run. If running from a Git checkout, use `bash run-lab.sh` from the repo root.
 
+The sender finalizes its packet capture inside Linux before copying it into the evidence folder. A short UDP datagram at the end marks the capture boundary. The report verifies each delivered HTTP transaction and its 201 response against the sender's receipt. If capture fails, the run folder retains `tcpdump.log`, the available sender records and any partial capture for diagnosis.
+
 ## What to do with your first capture
 
 1. Expand **Status message to unapproved service** under **Before the fix**. Compare the captured HTTP request and the two rules' alerts. Identify what made the first rule fire on permitted traffic.

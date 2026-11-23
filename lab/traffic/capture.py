@@ -1,16 +1,22 @@
 """Capture synthetic application traffic before and after enabling an egress policy."""
 
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+import fcntl
 import http.client
 import json
 import os
 from pathlib import Path
 import pwd
 import secrets
+import shutil
 import signal
+import socket
+import struct
 import subprocess
 import tempfile
 import time
+from threading import Event
 
 
 SENDER = "10.77.0.10"
@@ -65,17 +71,46 @@ def exercise(phase, kind, category, receiver):
         conn.close()
 
 
+def sender_interface():
+    # Linux SIOCGIFADDR returns the IPv4 address assigned to this interface.
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        for _, name in socket.if_nameindex():
+            try:
+                address = fcntl.ioctl(sock, 0x8915, struct.pack("256s", name.encode()))
+            except OSError:
+                continue
+            if socket.inet_ntoa(address[20:24]) == SENDER:
+                return name
+    raise RuntimeError(f"No lab network interface has sender address {SENDER}")
+
+
+def save_stream(pipe, output, marker, reached):
+    # Consume tcpdump continuously. The short UDP marker fits in one datagram,
+    # but its bytes can span two reads of the operating system pipe.
+    tail = b""
+    with output.open("wb") as stream:
+        while chunk := pipe.read1(65536):
+            stream.write(chunk)
+            if not reached.is_set():
+                window = tail + chunk
+                if marker in window:
+                    reached.set()
+                tail = window[-(len(marker) - 1):]
+
+
 @contextmanager
 def capture_packets(output, log_path):
-    # Restrict acquisition to the sender's lab interface and lab HTTP traffic.
-    args = ["tcpdump", "-i", "eth0", "-p", "-nn", "--immediate-mode", "-U", "-s", "0",
-            "-Z", "tcpdump", "-w", "-", "tcp", "port", str(PORT), "and", "host", SENDER]
-    # The parent opens the file. The unprivileged capture process only inherits
-    # its stdout handle and never needs access to the host evidence directory.
+    marker_port = 49081
+    marker = b"capture-finished-" + secrets.token_bytes(24)
+    reached = Event()
+    # The extra lab-only UDP packet marks the end of the ordered capture.
+    args = ["tcpdump", "-i", sender_interface(), "-p", "-nn", "--immediate-mode", "-U", "-s", "0",
+            "-Z", "tcpdump", "-w", "-", f"host {SENDER} and (tcp port {PORT} or udp dst port {marker_port})"]
     capture_uid = pwd.getpwnam("tcpdump").pw_uid
-    with output.open("wb") as stream, log_path.open("w") as log:
-        proc = subprocess.Popen(args, stdout=stream, stderr=log,
+    with ThreadPoolExecutor(max_workers=1) as pool, log_path.open("w") as log:
+        proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=log,
                                 env={**os.environ, "LC_ALL": "C"})
+        writer = pool.submit(save_stream, proc.stdout, output, marker, reached)
         try:
             deadline = time.monotonic() + 8
             while "listening on" not in log_path.read_text():
@@ -83,9 +118,18 @@ def capture_packets(output, log_path):
                     raise RuntimeError("Packet capture did not start: " + log_path.read_text())
                 time.sleep(0.05)
             yield
+            # All HTTP operations have completed. Seeing our final datagram
+            # on the capture pipe is independent of TCP segmentation and host file sharing.
+            with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as control:
+                control.bind((SENDER, 0))
+                deadline = time.monotonic() + 5
+                while not reached.is_set() and proc.poll() is None and time.monotonic() < deadline:
+                    control.sendto(marker, (APPROVED, marker_port))
+                    reached.wait(0.25)
+            if not reached.is_set():
+                print("Capture marker not observed. Checking the finalized HTTP evidence.", flush=True)
         finally:
             if proc.poll() is None:
-                # Match the child's identity for signalling without CAP_KILL.
                 parent_uid = os.geteuid()
                 os.seteuid(capture_uid)
                 try:
@@ -97,39 +141,40 @@ def capture_packets(output, log_path):
                         proc.wait()
                 finally:
                     os.seteuid(parent_uid)
+            try:
+                writer.result()
+            finally:
+                proc.stdout.close()
     if proc.returncode or output.stat().st_size <= 24:
         raise RuntimeError("Packet capture did not finish successfully: " + log_path.read_text())
 
 
-def main():
-    evidence = Path("/evidence")
+def main(evidence=Path("/evidence")):
     evidence.mkdir(exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=evidence, prefix=".capture-") as work:
-        work = Path(work)
+    with tempfile.TemporaryDirectory(dir="/tmp", prefix="claims-capture-") as work_dir:
+        work = Path(work_dir)
         pcap = work / "traffic.pcap"
-        with capture_packets(pcap, work / "tcpdump.log"):
-            rows = []
-            for phase in ("observe", "enforce"):
-                for kind, category, receiver in SCENARIOS:
-                    row = exercise(phase, kind, category, receiver)
-                    rows.append(row)
-                    print(f"{row['id']}: {row['outcome']}", flush=True)
-            # Both ends include a fresh token; wait until pcap contains the
-            # requests and receipts before signalling tcpdump to finish.
-            tokens = [row["receipt"]["token"].encode() for row in rows if row["receipt"]]
-            deadline = time.monotonic() + 5
-            while True:
-                captured = pcap.read_bytes()
-                if all(captured.count(token) >= 2 for token in tokens):
-                    break
-                if time.monotonic() >= deadline:
-                    raise RuntimeError("Capture did not contain every request and receipt")
-                time.sleep(0.05)
-        report = work / "scenarios.json"
-        report.write_text(json.dumps({"schema_version": 1, "scenarios": rows}, indent=2) + "\n")
-        for path in (pcap, report):
-            path.chmod(0o644)
-            path.replace(evidence / path.name)
+        log = work / "tcpdump.log"
+        rows = []
+        try:
+            with capture_packets(pcap, log):
+                for phase in ("observe", "enforce"):
+                    for kind, category, receiver in SCENARIOS:
+                        row = exercise(phase, kind, category, receiver)
+                        rows.append(row)
+                        print(f"{row['id']}: {row['outcome']}", flush=True)
+            # Publish closed files. Docker Desktop never has to read a live host-mounted PCAP.
+            shutil.copyfile(pcap, evidence / "traffic.partial.pcap")
+            (evidence / "traffic.partial.pcap").replace(evidence / "traffic.pcap")
+        except Exception:
+            if pcap.exists():
+                shutil.copyfile(pcap, evidence / "traffic.partial.pcap")
+            raise
+        finally:
+            if log.exists():
+                shutil.copyfile(log, evidence / "tcpdump.log")
+            (evidence / "scenarios.json").write_text(
+                json.dumps({"schema_version": 1, "scenarios": rows}, indent=2) + "\n")
 
 
 if __name__ == "__main__":

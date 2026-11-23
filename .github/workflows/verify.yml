@@ -12,6 +12,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - name: Check buffered capture and preserved failure evidence
+        run: python3 -m unittest discover -s tests
       - name: Build lab and verify detections against real traffic
         run: bash run-lab.sh
       - name: Replay the same capture without re-sending traffic

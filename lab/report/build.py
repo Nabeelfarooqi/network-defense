@@ -97,6 +97,8 @@ def scenario(phase, kind, rows, replays, scores):
             flow = (event.get("src_ip"), event.get("src_port"), event.get("dest_ip"), event.get("dest_port"))
             if flow != (SENDER, row.get("src_port"), destination, 8080) or event["http"].get("http_method") != "POST":
                 failures.append(f"{variant} HTTP method or endpoints disagree with the recorded sender operation.")
+            if event["http"].get("status") != 201:
+                failures.append(f"{variant} capture lacks the HTTP 201 response confirming this delivery.")
         seen_alerts = [event for event in replay["alerts"] if any(matching_alert(http, event) for http in seen_http)]
         expected_matches = expected_alerts if variant == "Tuned" else int(not blocked and destination == EXTERNAL)
         if len(seen_alerts) != expected_matches:

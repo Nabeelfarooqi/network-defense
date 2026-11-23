@@ -40,6 +40,8 @@ services:
     # Python writes host-mounted evidence. tcpdump opens the sender's interface
     # then drops to the packaged tcpdump user and group before processing packets.
     cap_add: [NET_RAW, DAC_OVERRIDE, SETUID, SETGID]
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,noexec
     volumes:
       - ${LAB_EVIDENCE_DIR:-./evidence}:/evidence
     depends_on:
