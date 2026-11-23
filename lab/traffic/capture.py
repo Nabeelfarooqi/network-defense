@@ -5,6 +5,7 @@ import http.client
 import json
 import os
 from pathlib import Path
+import pwd
 import secrets
 import signal
 import subprocess
@@ -68,9 +69,12 @@ def exercise(phase, kind, category, receiver):
 def capture_packets(output, log_path):
     # Restrict acquisition to the sender's lab interface and lab HTTP traffic.
     args = ["tcpdump", "-i", "eth0", "-p", "-nn", "--immediate-mode", "-U", "-s", "0",
-            "-Z", "root", "-w", str(output), "tcp", "port", str(PORT), "and", "host", SENDER]
-    with log_path.open("w") as log:
-        proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=log,
+            "-Z", "tcpdump", "-w", "-", "tcp", "port", str(PORT), "and", "host", SENDER]
+    # The parent opens the file. The unprivileged capture process only inherits
+    # its stdout handle and never needs access to the host evidence directory.
+    capture_uid = pwd.getpwnam("tcpdump").pw_uid
+    with output.open("wb") as stream, log_path.open("w") as log:
+        proc = subprocess.Popen(args, stdout=stream, stderr=log,
                                 env={**os.environ, "LC_ALL": "C"})
         try:
             deadline = time.monotonic() + 8
@@ -81,12 +85,18 @@ def capture_packets(output, log_path):
             yield
         finally:
             if proc.poll() is None:
-                proc.send_signal(signal.SIGINT)
+                # Match the child's identity for signalling without CAP_KILL.
+                parent_uid = os.geteuid()
+                os.seteuid(capture_uid)
                 try:
-                    proc.wait(timeout=5)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
-                    proc.wait()
+                    proc.send_signal(signal.SIGINT)
+                    try:
+                        proc.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                        proc.wait()
+                finally:
+                    os.seteuid(parent_uid)
     if proc.returncode or output.stat().st_size <= 24:
         raise RuntimeError("Packet capture did not finish successfully: " + log_path.read_text())
 

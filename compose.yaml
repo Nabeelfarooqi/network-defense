@@ -4,6 +4,8 @@ x-traffic: &traffic
   image: claims-network-defense-traffic:local
   read_only: true
   cap_drop: [ALL]
+  init: true
+  stop_grace_period: 2s
   security_opt: [no-new-privileges:true]
 
 x-health: &health
@@ -35,8 +37,9 @@ services:
     <<: *traffic
     build: ./lab/traffic
     command: ["sleep", "infinity"]
-    # tcpdump needs raw packet access only within the sender's network namespace.
-    cap_add: [NET_RAW, DAC_OVERRIDE]
+    # Python writes host-mounted evidence. tcpdump opens the sender's interface
+    # then drops to the packaged tcpdump user and group before processing packets.
+    cap_add: [NET_RAW, DAC_OVERRIDE, SETUID, SETGID]
     volumes:
       - ${LAB_EVIDENCE_DIR:-./evidence}:/evidence
     depends_on:
