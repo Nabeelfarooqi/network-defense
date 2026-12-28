@@ -11,7 +11,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Check buffered capture and preserved failure evidence
         run: python3 -m unittest discover -s tests
       - name: Build lab and verify detections against real traffic
